@@ -100,6 +100,7 @@ function applyColl(name,snap){
   S[name]=next;saveLocal();
   if(dbState==='init')dbState='ok';
   setStatus();if(ch)softRender();
+  if(name==='sets')maybeMigrate();
 }
 function seedDefaults(){}
 function applyDoc(kind,snap){
@@ -115,6 +116,7 @@ function applyDoc(kind,snap){
     }
   }
   if(dbState==='init')dbState='ok';setStatus();
+  if(kind==='prefs')maybeMigrate();
 }
 function subscribe(){
   unsubs.forEach(f=>{try{f()}catch(e){}});unsubs=[];
@@ -288,6 +290,7 @@ function renderDay(){
         <div class="head"><h3>${esc(e.nome)}</h3><div class="presc">${esc(presc(e))}</div></div>
         <div class="meta">${e.desc&&e.desc!=='—'?`<span class="chip">Descanso ${esc(e.desc)}</span>`:''}<span class="chip">${esc(e.rpe||pr.esforco)}</span></div>
         <div class="sets">${sets}${isTime?'':`<label class="kg"><input type="text" inputmode="decimal" id="kg-${esc(e.nome)}" data-kg="${esc(e.nome)}" value="${esc(kg)}" placeholder="0" aria-label="Carga em kg"><span>kg</span></label>`}</div>
+        ${sugHtml(e)}
         <details><summary>Técnica</summary><p>${esc(e.obs)}</p></details>
       </section>`}).join('');
     h+=`<button class="reset" id="reset">Limpar marcações do dia</button>`;
@@ -722,6 +725,7 @@ function renderJornada(){
   const cw=S.prefs.start?weekOf(todayS()):null;
   let h=roNote()+`<div class="daytitle"><h2>Jornada</h2><div class="count">${S.prefs.start?'início '+br(S.prefs.start):'sem data de início'}</div></div>`;
   h+=weekCard()+loadCard();
+  if(S.prefs.start&&weekOf(todayS())>=7)h+=`<section class="card"><div class="head"><h3>Ciclo de 8 semanas</h3></div><p class="fine">Ao terminar as 8 semanas, comece um novo ciclo. O histórico de séries fica arquivado e as cargas atuais continuam.</p><button class="ghost" id="newcyc">Iniciar novo ciclo de 8 semanas</button></section>`;
   h+=`<section class="card"><div class="jh"><span>Sem</span><span>Treinos A B C D</span><span>Peso médio</span><span>Cintura</span></div>`;
   let prevAvg=null;
   for(let w=1;w<=8;w++){
@@ -841,7 +845,43 @@ function tplCard(){
 /* cargas */
 function lhRec(name,v){const n=num(v);if(!(n>0&&n<1000))return;const a=S.lh[name]||(S.lh[name]=[]),t=todayS(),l=a[a.length-1];if(l&&l.d===t)l.v=n;else a.push({d:t,v:n});persist('state/lh')}
 let lhSel=null;
-function exDone(name,L,w){const rec=setsRec(w,L);if(!rec)return false;const sv=week;week=w;const e=D.ex.find(x=>x.nome===name),p=e?parse(presc(e)):null;week=sv;if(!p)return false;return(rec.done[name]||[]).slice(0,p.min).filter(Boolean).length>=p.min}
+const LOWER=/agach|leg press|terra|hip thrust|pélvica|afundo|passada|flexora|extensora|goblet/i;
+const kgf=v=>String(Math.round(v*10)/10).replace('.',',');
+function loadInWeek(name,w){const a=(S.lh[name]||[]).filter(x=>weekOf(x.d)===w);return a.length?a[a.length-1].v:null}
+function suggestLoad(e){
+  const p=parse(presc(e));if(isTimeReps(p.reps))return null;
+  const hist=S.lh[e.nome]||[],cur=num(S.loads[e.nome]);
+  const last=hist.length?hist[hist.length-1].v:(cur>0?cur:null);
+  if(!(last>0))return null;
+  let pw=null;for(let k=week-1;k>=1;k--){const r=setsRec(k,e.dia);if(r&&(r.done[e.nome]||[]).some(Boolean)){pw=k;break}}
+  if(pw==null)return{to:last,why:'Primeira vez neste ciclo: comece com a carga atual e foque na técnica.'};
+  const base=loadInWeek(e.nome,pw)||last;
+  if(week===8)return{to:Math.round(base*0.9*2)/2,why:'Semana de deload: cerca de 10% menos que na última sessão.'};
+  if(exDone(e.nome,e.dia,pw)){
+    const pct=LOWER.test(e.nome)?0.05:0.025,to=Math.max(base+0.5,Math.round(base*(1+pct)*2)/2);
+    return{to,why:`Você fechou todas as séries na semana ${pw} com ${kgf(base)} kg: suba cerca de ${String(pct*100).replace(".",",")}%.`};
+  }
+  return{to:base,why:`Faltaram séries na semana ${pw}: repita ${kgf(base)} kg e tente fechar todas antes de subir.`};
+}
+function sugHtml(e){
+  const s=suggestLoad(e);if(!s)return'';
+  const cur=num(S.loads[e.nome]);
+  const same=Math.abs(s.to-cur)<0.01;
+  return`<div class="sug"><span><b>Sugestão: ${kgf(s.to)} kg</b>${same?' (já é a sua carga)':''}<small>${esc(s.why)}</small></span>${same?'':`<button class="ghost" data-usekg="${esc(e.nome)}" data-v="${s.to}">Usar</button>`}</div>`;
+}
+function newCycle(start,carry){
+  const cyc=S.prefs.cyc||1,keep={};
+  (carry||[]).forEach(id=>{if(S.sets[id])keep[id]=S.sets[id]});
+  Object.keys(S.sets).filter(id=>/^[1-8]_[A-D]$/.test(id)).forEach(id=>{
+    S.sets['c'+cyc+'-'+id]=S.sets[id];persist('sets/c'+cyc+'-'+id);delete S.sets[id];persist('sets/'+id)});
+  Object.keys(keep).forEach(id=>{const L=id.split('_')[1],nid='1_'+L;S.sets[nid]=Object.assign({},keep[id],{w:1});persist('sets/'+nid)});
+  S.prefs.start=start;S.prefs.cyc=cyc+1;persist('state/prefs');
+}
+function maybeMigrate(){
+  if(!first.sets||S.prefs.cyc||S.prefs.start!=='2026-10-26')return;
+  newCycle('2026-12-14',['8_A']);week=curWeek();render();
+}
+function exDone(name,L,w){const rec=setsRec(w,L);if(!rec)return false;const sv=week;week=w;const e=D.ex.find(x=>x.nome===name&&x.dia===L)||D.ex.find(x=>x.nome===name),p=e?parse(presc(e)):null;week=sv;if(!p)return false;return(rec.done[name]||[]).slice(0,p.min).filter(Boolean).length>=p.min}
 function loadCard(){
   const names=[...new Set(D.ex.map(e=>e.nome))].filter(n=>(S.lh[n]||[]).length);
   if(!names.length)return`<section class="card"><div class="head"><h3>Evolução das cargas</h3></div><p class="fine">Quando você lançar as cargas na aba Treino, o histórico e os recordes aparecem aqui.</p></section>`;
@@ -911,6 +951,8 @@ function csvText(){
 }
 document.addEventListener('click',async ev=>{
   {const t=ev.target.closest('button');if(t){
+  if(t.dataset.usekg){const n=t.dataset.usekg,v=String(+t.dataset.v);S.loads[n]=v;persist('state/loads');lhRec(n,v);renderDay();return}
+  if(t.id==='newcyc'){if(t.classList.contains('arm')){const m=mondayOf(todayS()),st=weekOf(todayS())>8?m:addDays(m,7);newCycle(st,[]);week=1;render()}else{t.classList.add('arm');t.textContent='Confirmar: arquivar o ciclo atual e zerar as séries';setTimeout(()=>{t.classList.remove('arm');t.textContent='Iniciar novo ciclo de 8 semanas'},4000)}return}
   if(t.dataset.cal){if(t.dataset.cal==='off')delete S.prefs.tdeeCal;else S.prefs.tdeeCal=+t.dataset.cal;persist('state/prefs');render();return}
   if(t.dataset.agua){const d=nutDate||todayS(),v=Math.max(0,((S.diary[d]||{}).agua||0)+(+t.dataset.agua));diaryPatch({agua:v||null},d);renderNut();return}
   if(t.id==='tplsave'){const n=(document.getElementById('tpl-n').value||'').trim(),it=((S.meals[nutDate||todayS()]||{}).items||[]).filter(x=>x.m===nutMeal);
