@@ -2,8 +2,8 @@ const PROFILES={
   caio:{pid:'caio',nome:'Caio',pfx:'',ls:'trinca:v2',sex:'M',mode:'perder',attr:'',sub:'Perda de gordura, força e ombros'}
 };
 const DAYS=[['Seg','Segunda',1],['Ter','Terça',2],['Qua','Quarta',3],['Qui','Quinta',4],['Sex','Sexta',5],['Sáb','Sábado',6],['Dom','Domingo',0]];
-const LETTER={Seg:'A',Ter:'B',Qui:'C',Sex:'D'};
-const LET=['A','B','C','D'];
+const LETTER={Seg:'A',Ter:'B',Qua:'C',Sex:'D','Sáb':'E'};
+const LET=['A','B','C','D','E'];
 const CIRC=[['ombros','Ombros','up'],['peito','Peito','up'],['braco','Braço','up'],['cintura','Cintura','down'],['abdomen','Abdômen','down'],['quadril','Quadril','down'],['coxa','Coxa','up'],['panturrilha','Panturrilha','flat'],['pescoco','Pescoço','flat']];
 const CN=Object.fromEntries(CIRC.map(c=>[c[0],c[1]]));
 const $=s=>document.querySelector(s);
@@ -589,7 +589,7 @@ function insights(){
   const lost=['ombros','peito','braco','coxa'].map(k=>{const s=series(k);return s.length>1?[k,s[s.length-1].v-s[0].v]:null}).filter(x=>x&&x[1]<=-1.5);
   if(lost.length)out.push({t:'warn',x:`${lost.map(x=>CN[x[0]]).join(', ')} ${lost.length>1?'perderam':'perdeu'} mais de 1,5 cm. Pode indicar perda de massa magra. Confira proteína, sono e se as cargas estão subindo.`});
   const w=curWeek(),pr=LET.map(L=>progressOf(w,L)),n=pr.filter(p=>p.got>=p.tot&&p.tot>0).length,any=pr.some(p=>p.got>0);
-  if(any||S.prefs.start)out.push({t:n>=3?'good':'info',x:`Semana ${w}: ${n} de 4 treinos concluídos.`});
+  if(any||S.prefs.start)out.push({t:n>=LET.length-1?'good':'info',x:`Semana ${w}: ${n} de ${LET.length} treinos concluídos.`});
   return out;
 }
 function bodySVG(){
@@ -891,7 +891,7 @@ function sugHtml(e){
 function newCycle(start,carry){
   const cyc=S.prefs.cyc||1,keep={};
   (carry||[]).forEach(id=>{if(S.sets[id])keep[id]=S.sets[id]});
-  Object.keys(S.sets).filter(id=>/^[1-8]_[A-D]$/.test(id)).forEach(id=>{
+  Object.keys(S.sets).filter(id=>/^[1-8]_[A-E]$/.test(id)).forEach(id=>{
     S.sets['c'+cyc+'-'+id]=S.sets[id];persist('sets/c'+cyc+'-'+id);delete S.sets[id];persist('sets/'+id)});
   Object.keys(keep).forEach(id=>{const L=id.split('_')[1],nid='1_'+L;S.sets[nid]=Object.assign({},keep[id],{w:1});persist('sets/'+nid)});
   S.prefs.start=start;S.prefs.cyc=cyc+1;persist('state/prefs');
