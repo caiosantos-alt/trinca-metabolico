@@ -284,7 +284,7 @@ function renderDay(){
     h+=`<div class="bar"><i id="barfill"></i></div>`;
     h+=`<div class="note"><b>${esc(row.mus)}</b><span>Semana ${week} · ${esc(pr.fase)} · ${esc(pr.esforco)}. ${esc(pr.volume)}.</span><span>Cardio: ${esc(pr.cardio)}.</span><span>${esc(pr.tec)}</span></div>`;
     h+=D.ex.filter(e=>e.dia===L).map((e,ix,arr)=>{
-      const hd=(e.bl&&D.bl&&D.bl[e.bl]&&(ix===0||arr[ix-1].bl!==e.bl))?`<div class="blk"><b>${esc(D.bl[e.bl].t)}</b><span>${esc(D.bl[e.bl].x)}</span></div>`:'';
+      const hd=(e.bl&&D.bl&&D.bl[e.bl]&&(ix===0||arr[ix-1].bl!==e.bl))?`<div class="blk"><b>${esc(D.bl[e.bl].t)}</b><span>${esc(D.bl[e.bl].x)}</span>${voltasHtml(arr,e.bl,done)}</div>`:'';
       const p=parse(presc(e)),isTime=isTimeReps(p.reps),kg=S.loads[e.nome]||'';
       const sets=Array.from({length:p.max},(_,i)=>`<button data-ex="${esc(e.nome)}" data-set="${i}" class="${i>=p.min?'opt':''}" aria-pressed="${!!(done[e.nome]||[])[i]}" aria-label="Série ${i+1}">${i+1}</button>`).join('');
       const rp=(rec&&rec.reps&&rec.reps[e.nome])||'';
@@ -851,6 +851,19 @@ let lhSel=null;
 const LOWER=/agach|leg press|terra|hip thrust|pélvica|afundo|passada|flexora|extensora|goblet/i;
 const kgf=v=>String(Math.round(v*10)/10).replace('.',',');
 function loadInWeek(name,w){const a=(S.lh[name]||[]).filter(x=>weekOf(x.d)===w);return a.length?a[a.length-1].v:null}
+function voltaOn(bx,k,done){return bx.every(x=>{const pp=parse(presc(x));return k>=pp.max||!!(done[x.nome]||[])[k]})}
+function voltasHtml(arr,bl,done){
+  if(bl[0]!=='T')return'';
+  const bx=arr.filter(x=>x.bl===bl),nv=Math.max(...bx.map(x=>parse(presc(x)).max)),mn=Math.max(...bx.map(x=>parse(presc(x)).min));
+  return`<div class="voltas"><small>Marcar volta completa:</small>${Array.from({length:nv},(_,k)=>`<button data-volta="${bl}" data-i="${k}" class="${k>=mn?'opt':''}" aria-pressed="${voltaOn(bx,k,done)}">Volta ${k+1}</button>`).join('')}</div>`;
+}
+function refreshVoltas(){
+  const L=LETTER[DAYS[di][0]];if(!L)return;
+  const rec=setsRec(week,L),done=rec?rec.done:{};
+  document.querySelectorAll('button[data-volta]').forEach(b=>{
+    const bx=D.ex.filter(x=>x.dia===L&&x.bl===b.dataset.volta);
+    b.setAttribute('aria-pressed',voltaOn(bx,+b.dataset.i,done))});
+}
 function suggestLoad(e){
   const p=parse(presc(e));if(isTimeReps(p.reps))return null;
   const hist=S.lh[e.nome]||[],cur=num(S.loads[e.nome]);
@@ -1021,13 +1034,23 @@ document.addEventListener('click',async ev=>{
     persist('state/prefs');renderNut();return}
   if(t.id==='ivstart'){startInterval();return}
   if(t.dataset.comp){compSel=t.dataset.comp;renderCorpo();return}
+  if(t.dataset.volta){
+    const L=LETTER[DAYS[di][0]],key=week+'_'+L,k=+t.dataset.i,bx=D.ex.filter(x=>x.dia===L&&x.bl===t.dataset.volta);
+    const rec=S.sets[key]||(S.sets[key]={w:week,L,done:{}}),val=t.getAttribute('aria-pressed')!=='true';
+    bx.forEach(x=>{
+      const pp=parse(presc(x));if(k>=pp.max)return;
+      const a=Array.from({length:pp.max},(_,j)=>!!(rec.done[x.nome]||[])[j]);a[k]=val;rec.done[x.nome]=a;
+      document.querySelectorAll('button[data-set]').forEach(sb=>{if(sb.dataset.ex===x.nome&&+sb.dataset.set===k)sb.setAttribute('aria-pressed',val)})});
+    ensureStart(todayS());persist('sets/'+key);updateProgress();refreshVoltas();
+    const rs=restSec(bx[bx.length-1].desc);if(val&&rs>0)startRest(rs,'volta '+(k+1));
+    return}
   if(t.dataset.set!==undefined){
     const L=LETTER[DAYS[di][0]],key=week+'_'+L,e=D.ex.find(x=>x.nome===t.dataset.ex&&x.dia===L),p=parse(presc(e));
     const rec=S.sets[key]||(S.sets[key]={w:week,L,done:{}});
     const arr=Array.from({length:p.max},(_,j)=>!!(rec.done[e.nome]||[])[j]);
     const i=+t.dataset.set;arr[i]=!arr[i];rec.done[e.nome]=arr;
     t.setAttribute('aria-pressed',arr[i]);
-    ensureStart(todayS());persist('sets/'+key);updateProgress();
+    ensureStart(todayS());persist('sets/'+key);updateProgress();refreshVoltas();
     const rs=restSec(e.desc);if(arr[i]&&rs>0)startRest(rs,e.nome);
     return}
   if(t.id==='reset'){
