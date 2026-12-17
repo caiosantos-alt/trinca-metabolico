@@ -2,7 +2,7 @@ const PROFILES={
   caio:{pid:'caio',nome:'Caio',pfx:'',ls:'trinca:v2',sex:'M',mode:'perder',attr:'',sub:'Perda de gordura, força e ombros'}
 };
 const DAYS=[['Seg','Segunda',1],['Ter','Terça',2],['Qua','Quarta',3],['Qui','Quinta',4],['Sex','Sexta',5],['Sáb','Sábado',6],['Dom','Domingo',0]];
-const LETTER={Seg:'A',Qua:'B',Sex:'C','Sáb':'D'};
+const LETTER={Seg:'A',Ter:'B',Qui:'C',Sex:'D'};
 const LET=['A','B','C','D'];
 const CIRC=[['ombros','Ombros','up'],['peito','Peito','up'],['braco','Braço','up'],['cintura','Cintura','down'],['abdomen','Abdômen','down'],['quadril','Quadril','down'],['coxa','Coxa','up'],['panturrilha','Panturrilha','flat'],['pescoco','Pescoço','flat']];
 const CN=Object.fromEntries(CIRC.map(c=>[c[0],c[1]]));
@@ -283,13 +283,16 @@ function renderDay(){
     const rec=setsRec(week,L),done=rec?rec.done:{};
     h+=`<div class="bar"><i id="barfill"></i></div>`;
     h+=`<div class="note"><b>${esc(row.mus)}</b><span>Semana ${week} · ${esc(pr.fase)} · ${esc(pr.esforco)}. ${esc(pr.volume)}.</span><span>Cardio: ${esc(pr.cardio)}.</span><span>${esc(pr.tec)}</span></div>`;
-    h+=D.ex.filter(e=>e.dia===L).map(e=>{
+    h+=D.ex.filter(e=>e.dia===L).map((e,ix,arr)=>{
+      const hd=(e.bl&&D.bl&&D.bl[e.bl]&&(ix===0||arr[ix-1].bl!==e.bl))?`<div class="blk"><b>${esc(D.bl[e.bl].t)}</b><span>${esc(D.bl[e.bl].x)}</span></div>`:'';
       const p=parse(presc(e)),isTime=isTimeReps(p.reps),kg=S.loads[e.nome]||'';
       const sets=Array.from({length:p.max},(_,i)=>`<button data-ex="${esc(e.nome)}" data-set="${i}" class="${i>=p.min?'opt':''}" aria-pressed="${!!(done[e.nome]||[])[i]}" aria-label="Série ${i+1}">${i+1}</button>`).join('');
-      return `<section class="card" data-card="${esc(e.nome)}">
+      const rp=(rec&&rec.reps&&rec.reps[e.nome])||'';
+      return hd+`<section class="card" data-card="${esc(e.nome)}">
         <div class="head"><h3>${esc(e.nome)}</h3><div class="presc">${esc(presc(e))}</div></div>
         <div class="meta">${e.desc&&e.desc!=='—'?`<span class="chip">Descanso ${esc(e.desc)}</span>`:''}<span class="chip">${esc(e.rpe||pr.esforco)}</span></div>
         <div class="sets">${sets}${isTime?'':`<label class="kg"><input type="text" inputmode="decimal" id="kg-${esc(e.nome)}" data-kg="${esc(e.nome)}" value="${esc(kg)}" placeholder="0" aria-label="Carga em kg"><span>kg</span></label>`}</div>
+        ${isTime?'':`<label class="rpl">Repetições da menor série<input type="text" inputmode="numeric" data-rp="${esc(e.nome)}" value="${esc(rp)}" placeholder="0" aria-label="Repetições da menor série"></label>`}
         ${sugHtml(e)}
         <details><summary>Técnica</summary><p>${esc(e.obs)}</p></details>
       </section>`}).join('');
@@ -858,8 +861,11 @@ function suggestLoad(e){
   const base=loadInWeek(e.nome,pw)||last;
   if(week===8)return{to:Math.round(base*0.9*2)/2,why:'Semana de deload: cerca de 10% menos que na última sessão.'};
   if(exDone(e.nome,e.dia,pw)){
+    const rr=setsRec(pw,e.dia),reps=rr&&rr.reps?rr.reps[e.nome]:null,top=Math.max(...[...p.reps.matchAll(/\d+/g)].map(x=>+x[0]));
+    if(reps==null)return{to:base,why:`Séries completas na semana ${pw}. Anote as repetições da menor série para liberar o aumento (topo da faixa: ${top}).`};
+    if(reps<top)return{to:base,why:`Na semana ${pw} a menor série foi de ${reps} repetições: mantenha ${kgf(base)} kg e busque ${top} em todas as séries.`};
     const pct=LOWER.test(e.nome)?0.05:0.025,to=Math.max(base+0.5,Math.round(base*(1+pct)*2)/2);
-    return{to,why:`Você fechou todas as séries na semana ${pw} com ${kgf(base)} kg: suba cerca de ${String(pct*100).replace(".",",")}%.`};
+    return{to,why:`Topo da faixa (${top}) em todas as séries na semana ${pw} com ${kgf(base)} kg: suba cerca de ${String(pct*100).replace(".",",")}%.`};
   }
   return{to:base,why:`Faltaram séries na semana ${pw}: repita ${kgf(base)} kg e tente fechar todas antes de subir.`};
 }
@@ -878,9 +884,13 @@ function newCycle(start,carry){
   S.prefs.start=start;S.prefs.cyc=cyc+1;persist('state/prefs');
 }
 function maybeMigrate(){
-  if(!first.sets||S.prefs.cyc||S.prefs.start!=='2026-10-26')return;
-  newCycle('2026-12-14',['8_A']);week=curWeek();render();
+  if(!first.sets)return;
+  let ch=false;
+  if(!S.prefs.cyc&&S.prefs.start==='2026-10-26'){newCycle('2026-12-14',['8_A']);ch=true}
+  if(S.prefs.cyc===2&&S.prefs.start==='2026-12-14'&&!S.prefs.trinca){newCycle('2026-12-14',[]);S.prefs.trinca=1;persist('state/prefs');ch=true}
+  if(ch){week=curWeek();render()}
 }
+
 function exDone(name,L,w){const rec=setsRec(w,L);if(!rec)return false;const sv=week;week=w;const e=D.ex.find(x=>x.nome===name&&x.dia===L)||D.ex.find(x=>x.nome===name),p=e?parse(presc(e)):null;week=sv;if(!p)return false;return(rec.done[name]||[]).slice(0,p.min).filter(Boolean).length>=p.min}
 function loadCard(){
   const names=[...new Set(D.ex.map(e=>e.nome))].filter(n=>(S.lh[n]||[]).length);
@@ -1074,7 +1084,8 @@ document.addEventListener('click',async ev=>{
 });
 document.addEventListener('keydown',ev=>{const z=ev.target.closest&&ev.target.closest('[data-z]');if(z&&(ev.key==='Enter'||ev.key===' ')){ev.preventDefault();sel=z.dataset.z;renderCorpo()}});
 document.addEventListener('input',ev=>{
-  const i=ev.target;if(!i.id&&!(i.dataset&&i.dataset.kg!==undefined))return;
+  const i=ev.target;if(!i.id&&!(i.dataset&&(i.dataset.kg!==undefined||i.dataset.rp!==undefined)))return;
+  if(i.dataset&&i.dataset.rp!==undefined){const L=LETTER[DAYS[di][0]],key=week+'_'+L,rec=S.sets[key]||(S.sets[key]={w:week,L,done:{}});rec.reps=rec.reps||{};const v=num(i.value);if(v>0&&v<200)rec.reps[i.dataset.rp]=v;else delete rec.reps[i.dataset.rp];ensureStart(todayS());persist('sets/'+key);return}
   if(i.dataset&&i.dataset.kg!==undefined){S.loads[i.dataset.kg]=i.value;persist('state/loads');lhRec(i.dataset.kg,i.value);return}
   if(i.id==='sp-d'){supD=i.value;return}
   if(i.id==='n-q'){nutQ=i.value;updateNutRes();return}
